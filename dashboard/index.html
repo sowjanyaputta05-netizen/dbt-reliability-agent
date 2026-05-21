@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>dbt Reliability Agent — Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    pre { white-space: pre-wrap; word-break: break-word; }
+    .pill { display:inline-flex; align-items:center; padding:2px 8px; border-radius:9999px;
+            font-size:11px; font-weight:600; letter-spacing:0.02em; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+  <div class="max-w-7xl mx-auto px-6 py-8">
+    <header class="flex items-center justify-between mb-6">
+      <div>
+        <h1 class="text-2xl font-bold">dbt Reliability Agent</h1>
+        <p class="text-slate-500 text-sm">Read-only incident dashboard</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <select id="filter-status" class="border rounded px-2 py-1 text-sm">
+          <option value="">All statuses</option>
+          <option value="open">open</option>
+          <option value="triaged">triaged</option>
+          <option value="awaiting_approval">awaiting_approval</option>
+          <option value="approved">approved</option>
+          <option value="rejected">rejected</option>
+          <option value="pr_opened">pr_opened</option>
+          <option value="resolved">resolved</option>
+        </select>
+        <button id="refresh" class="bg-slate-900 text-white px-3 py-1.5 rounded text-sm">
+          Refresh
+        </button>
+      </div>
+    </header>
+
+    <section id="summary" class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6"></section>
+
+    <main class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+      <aside class="lg:col-span-2 bg-white rounded-lg shadow-sm border">
+        <div class="p-3 border-b font-semibold">Incidents</div>
+        <ul id="list" class="divide-y max-h-[70vh] overflow-y-auto"></ul>
+      </aside>
+      <section id="detail" class="lg:col-span-3 bg-white rounded-lg shadow-sm border p-4">
+        <p class="text-slate-400 text-sm">Select an incident on the left.</p>
+      </section>
+    </main>
+  </div>
+
+  <script>
+  const API = location.origin;
+
+  const SEVERITY_COLORS = {
+    low: "bg-emerald-100 text-emerald-700",
+    medium: "bg-amber-100 text-amber-700",
+    high: "bg-orange-100 text-orange-700",
+    critical: "bg-rose-100 text-rose-700",
+  };
+  const STATUS_COLORS = {
+    open: "bg-slate-200 text-slate-700",
+    triaged: "bg-indigo-100 text-indigo-700",
+    awaiting_approval: "bg-amber-100 text-amber-700",
+    approved: "bg-emerald-100 text-emerald-700",
+    rejected: "bg-rose-100 text-rose-700",
+    pr_opened: "bg-sky-100 text-sky-700",
+    resolved: "bg-emerald-100 text-emerald-700",
+    escalated: "bg-rose-100 text-rose-700",
+  };
+
+  async function fetchJSON(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${url} -> ${r.status}`);
+    return r.json();
+  }
+
+  function pill(text, cls) {
+    return `<span class="pill ${cls || "bg-slate-100 text-slate-700"}">${text}</span>`;
+  }
+
+  function renderSummary(incidents) {
+    const counts = { total: incidents.length, open: 0, awaiting: 0, approved: 0, rejected: 0 };
+    incidents.forEach((p) => {
+      const s = p.incident.status;
+      if (s === "open" || s === "triaged") counts.open++;
+      if (s === "awaiting_approval") counts.awaiting++;
+      if (s === "approved" || s === "pr_opened" || s === "resolved") counts.approved++;
+      if (s === "rejected" || s === "escalated") counts.rejected++;
+    });
+    const cards = [
+      ["Total", counts.total, "text-slate-700"],
+      ["Open / Triaged", counts.open, "text-indigo-700"],
+      ["Awaiting approval", counts.awaiting, "text-amber-700"],
+      ["Approved / Fixed", counts.approved, "text-emerald-700"],
+      ["Rejected", counts.rejected, "text-rose-700"],
+    ];
+    document.getElementById("summary").innerHTML = cards
+      .map(([label, n, color]) => `
+        <div class="bg-white border rounded-lg p-4 shadow-sm">
+          <div class="text-xs uppercase tracking-wide text-slate-500">${label}</div>
+          <div class="text-2xl font-bold ${color}">${n}</div>
+        </div>`).join("");
+  }
+
+  function renderList(incidents) {
+    const ul = document.getElementById("list");
+    if (!incidents.length) {
+      ul.innerHTML = `<li class="p-4 text-slate-400 text-sm">No incidents.</li>`;
+      return;
+    }
+    ul.innerHTML = incidents.map((p) => {
+      const i = p.incident;
+      const sev = p.blast_radius && p.blast_radius.severity;
+      const sevHtml = sev ? pill(sev, SEVERITY_COLORS[sev] || "") : "";
+      return `<li class="p-3 hover:bg-slate-50 cursor-pointer" data-id="${i.id}">
+        <div class="flex items-center justify-between">
+          <div class="font-medium text-sm">${escape(i.model_name)}</div>
+          ${sevHtml}
+        </div>
+        <div class="text-xs text-slate-500 mt-0.5">${escape(i.resource_type)} · ${escape(i.dbt_project || "—")}</div>
+        <div class="mt-1 flex items-center gap-2 text-xs">
+          ${pill(i.status, STATUS_COLORS[i.status] || "")}
+          <span class="text-slate-400">${new Date(i.created_at).toLocaleString()}</span>
+        </div>
+      </li>`;
+    }).join("");
+    Array.from(ul.querySelectorAll("li[data-id]")).forEach((el) =>
+      el.addEventListener("click", () => selectIncident(el.dataset.id))
+    );
+  }
+
+  function escape(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  async function selectIncident(id) {
+    const detail = document.getElementById("detail");
+    detail.innerHTML = `<p class="text-slate-400 text-sm">Loading…</p>`;
+    try {
+      const [data, audit] = await Promise.all([
+        fetchJSON(`${API}/incidents/${id}`),
+        fetchJSON(`${API}/audit?incident_id=${id}&limit=200`),
+      ]);
+      renderDetail(data, audit);
+      history.replaceState(null, "", `#incident=${id}`);
+    } catch (e) {
+      detail.innerHTML = `<p class="text-rose-600 text-sm">Failed: ${escape(e.message)}</p>`;
+    }
+  }
+
+  function renderDetail(data, audit) {
+    const i = data.incident;
+    const t = data.triage;
+    const br = data.blast_radius;
+    const patches = data.patches || [];
+    const events = audit.events || [];
+
+    const triageHtml = t ? `
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+        <div><div class="text-xs text-slate-500">Category</div><code>${escape(t.category)}</code></div>
+        <div><div class="text-xs text-slate-500">Confidence</div>${(t.confidence*100).toFixed(0)}%</div>
+        <div><div class="text-xs text-slate-500">Mode</div>${escape(t.mode)}</div>
+        <div><div class="text-xs text-slate-500">Ran at</div>${new Date(t.created_at).toLocaleString()}</div>
+      </div>
+      <p class="mt-3 text-sm">${escape(t.root_cause || "")}</p>
+      ${t.suggested_actions && t.suggested_actions.length
+        ? `<ul class="list-disc pl-5 mt-2 text-sm text-slate-700">
+            ${t.suggested_actions.map(a => `<li>${escape(a)}</li>`).join("")}
+          </ul>`
+        : ""}` : `<p class="text-slate-400 text-sm">No triage yet.</p>`;
+
+    const brHtml = br ? `
+      <div class="flex items-center gap-2 mb-2">
+        ${pill(`severity: ${br.severity}`, SEVERITY_COLORS[br.severity] || "")}
+        ${pill(`depth: ${br.depth}`, "bg-slate-100 text-slate-700")}
+      </div>
+      <ul class="text-sm">
+        <li><strong>${br.downstream_models.length}</strong> downstream models</li>
+        <li><strong>${br.impacted_exposures.length}</strong> impacted exposures</li>
+        <li><strong>${br.impacted_metrics.length}</strong> impacted metrics</li>
+      </ul>
+      ${br.downstream_models.length ? `<details class="mt-2 text-sm">
+        <summary class="cursor-pointer">Downstream models</summary>
+        <ul class="list-disc pl-5">${br.downstream_models.map(m => `<li><code>${escape(m.unique_id || m.name)}</code></li>`).join("")}</ul>
+      </details>` : ""}` : `<p class="text-slate-400 text-sm">No blast radius computed.</p>`;
+
+    const patchesHtml = patches.length ? patches.map(p => `
+      <div class="border rounded p-3 mb-2 bg-slate-50">
+        <div class="flex items-center justify-between mb-1">
+          <code class="text-xs">${escape(p.target_path)}</code>
+          ${pill(p.status, p.status === "validated" ? "bg-emerald-100 text-emerald-700" :
+            p.status === "unsafe" ? "bg-rose-100 text-rose-700" :
+            p.status === "applied" ? "bg-sky-100 text-sky-700" : "bg-slate-100 text-slate-700")}
+        </div>
+        <p class="text-sm text-slate-700 mb-2">${escape(p.description)}</p>
+        ${p.safety_report && p.safety_report.issues && p.safety_report.issues.length
+          ? `<p class="text-xs text-rose-600">Safety issues: ${p.safety_report.issues.map(escape).join(", ")}</p>` : ""}
+        ${p.diff ? `<pre class="text-xs mt-2 bg-white border rounded p-2 max-h-64 overflow-auto">${escape(p.diff)}</pre>` : ""}
+      </div>`).join("") : `<p class="text-slate-400 text-sm">No patches proposed.</p>`;
+
+    const auditHtml = events.length ? `<ul class="text-xs divide-y">
+      ${events.map(e => `<li class="py-1.5">
+        <span class="text-slate-400">${new Date(e.timestamp).toLocaleString()}</span>
+        <code>${escape(e.action)}</code>
+        <span class="text-slate-500">by ${escape(e.actor)}</span>
+      </li>`).join("")}</ul>` : `<p class="text-slate-400 text-sm">No events.</p>`;
+
+    document.getElementById("detail").innerHTML = `
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-semibold">${escape(i.model_name)}</h2>
+        ${pill(i.status, STATUS_COLORS[i.status] || "")}
+      </div>
+      <p class="text-xs text-slate-500 mb-3">
+        <code>${escape(i.model_unique_id)}</code> · run <code>${escape(i.dbt_run_id || "—")}</code>
+      </p>
+      <details open class="mb-4">
+        <summary class="font-semibold cursor-pointer">Failure message</summary>
+        <pre class="text-xs bg-slate-50 border rounded p-2 mt-2">${escape(i.failure_message)}</pre>
+      </details>
+      <section class="mb-4">
+        <h3 class="font-semibold mb-2">Triage</h3>
+        ${triageHtml}
+      </section>
+      <section class="mb-4">
+        <h3 class="font-semibold mb-2">Blast radius</h3>
+        ${brHtml}
+      </section>
+      <section class="mb-4">
+        <h3 class="font-semibold mb-2">Proposed patches</h3>
+        ${patchesHtml}
+      </section>
+      <section class="mb-4">
+        <h3 class="font-semibold mb-2">Audit trail</h3>
+        ${auditHtml}
+      </section>
+    `;
+  }
+
+  async function refresh() {
+    const status = document.getElementById("filter-status").value;
+    const url = `${API}/incidents${status ? `?status=${status}` : ""}`;
+    try {
+      const data = await fetchJSON(url);
+      renderSummary(data.incidents || []);
+      renderList(data.incidents || []);
+      // Auto-select from hash
+      const m = location.hash.match(/incident=([\w-]+)/);
+      if (m) selectIncident(m[1]);
+    } catch (e) {
+      document.getElementById("list").innerHTML =
+        `<li class="p-4 text-rose-600 text-sm">Failed: ${escape(e.message)}</li>`;
+    }
+  }
+
+  document.getElementById("refresh").addEventListener("click", refresh);
+  document.getElementById("filter-status").addEventListener("change", refresh);
+  refresh();
+  setInterval(refresh, 15000);
+  </script>
+</body>
+</html>

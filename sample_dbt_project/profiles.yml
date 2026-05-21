@@ -1,0 +1,9 @@
+# dbt looks for this either in the project directory (when DBT_PROFILES_DIR=.)
+# or in ~/.dbt/profiles.yml. We use DuckDB so no warehouse / credentials needed.
+sample_project:
+  outputs:
+    dev:
+      type: duckdb
+      path: ./sample_project.duckdb
+      threads: 4
+  target: dev

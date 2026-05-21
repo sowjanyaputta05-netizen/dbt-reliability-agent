@@ -1,0 +1,133 @@
+{
+  "metadata": {
+    "project_name": "demo_project",
+    "invocation_id": "inv-demo-001"
+  },
+  "nodes": {
+    "model.demo_project.stg_orders": {
+      "name": "stg_orders",
+      "resource_type": "model",
+      "package_name": "demo_project",
+      "original_file_path": "models/staging/stg_orders.sql",
+      "path": "staging/stg_orders.sql",
+      "config": {"materialized": "view"},
+      "depends_on": {"nodes": ["source.demo_project.raw.orders"]},
+      "columns": {
+        "order_id": {"name": "order_id"},
+        "customer_id": {"name": "customer_id"},
+        "total": {"name": "total"}
+      }
+    },
+    "model.demo_project.fct_orders": {
+      "name": "fct_orders",
+      "resource_type": "model",
+      "package_name": "demo_project",
+      "original_file_path": "models/marts/fct_orders.sql",
+      "path": "marts/fct_orders.sql",
+      "config": {"materialized": "table"},
+      "depends_on": {"nodes": ["model.demo_project.stg_orders", "model.demo_project.stg_customers"]},
+      "columns": {
+        "order_id": {"name": "order_id"},
+        "customer_id": {"name": "customer_id"},
+        "amount": {"name": "amount"}
+      }
+    },
+    "model.demo_project.stg_customers": {
+      "name": "stg_customers",
+      "resource_type": "model",
+      "package_name": "demo_project",
+      "original_file_path": "models/staging/stg_customers.sql",
+      "path": "staging/stg_customers.sql",
+      "config": {"materialized": "view"},
+      "depends_on": {"nodes": ["source.demo_project.raw.customers"]}
+    },
+    "model.demo_project.dim_customers": {
+      "name": "dim_customers",
+      "resource_type": "model",
+      "package_name": "demo_project",
+      "original_file_path": "models/marts/dim_customers.sql",
+      "path": "marts/dim_customers.sql",
+      "config": {"materialized": "table"},
+      "depends_on": {"nodes": ["model.demo_project.stg_customers"]}
+    },
+    "model.demo_project.rev_by_day": {
+      "name": "rev_by_day",
+      "resource_type": "model",
+      "package_name": "demo_project",
+      "original_file_path": "models/marts/rev_by_day.sql",
+      "path": "marts/rev_by_day.sql",
+      "config": {"materialized": "table"},
+      "depends_on": {"nodes": ["model.demo_project.fct_orders"]}
+    },
+    "test.demo_project.unique_stg_orders_order_id": {
+      "name": "unique_stg_orders_order_id",
+      "resource_type": "test",
+      "package_name": "demo_project",
+      "original_file_path": "models/staging/schema.yml",
+      "path": "unique_stg_orders_order_id.sql",
+      "depends_on": {"nodes": ["model.demo_project.stg_orders"]}
+    }
+  },
+  "sources": {
+    "source.demo_project.raw.orders": {
+      "name": "orders",
+      "resource_type": "source",
+      "package_name": "demo_project",
+      "path": "models/sources.yml",
+      "depends_on": {"nodes": []}
+    },
+    "source.demo_project.raw.customers": {
+      "name": "customers",
+      "resource_type": "source",
+      "package_name": "demo_project",
+      "path": "models/sources.yml",
+      "depends_on": {"nodes": []}
+    }
+  },
+  "exposures": {
+    "exposure.demo_project.exec_dashboard": {
+      "name": "exec_dashboard",
+      "resource_type": "exposure",
+      "package_name": "demo_project",
+      "path": "models/exposures.yml",
+      "depends_on": {"nodes": ["model.demo_project.rev_by_day"]}
+    }
+  },
+  "metrics": {
+    "metric.demo_project.gross_revenue": {
+      "name": "gross_revenue",
+      "resource_type": "metric",
+      "package_name": "demo_project",
+      "path": "models/metrics.yml",
+      "depends_on": {"nodes": ["model.demo_project.fct_orders"]}
+    }
+  },
+  "child_map": {
+    "source.demo_project.raw.orders": ["model.demo_project.stg_orders"],
+    "source.demo_project.raw.customers": ["model.demo_project.stg_customers"],
+    "model.demo_project.stg_orders": [
+      "model.demo_project.fct_orders",
+      "test.demo_project.unique_stg_orders_order_id"
+    ],
+    "model.demo_project.stg_customers": [
+      "model.demo_project.fct_orders",
+      "model.demo_project.dim_customers"
+    ],
+    "model.demo_project.fct_orders": [
+      "model.demo_project.rev_by_day",
+      "metric.demo_project.gross_revenue"
+    ],
+    "model.demo_project.dim_customers": [],
+    "model.demo_project.rev_by_day": ["exposure.demo_project.exec_dashboard"]
+  },
+  "parent_map": {
+    "model.demo_project.stg_orders": ["source.demo_project.raw.orders"],
+    "model.demo_project.stg_customers": ["source.demo_project.raw.customers"],
+    "model.demo_project.fct_orders": [
+      "model.demo_project.stg_orders",
+      "model.demo_project.stg_customers"
+    ],
+    "model.demo_project.dim_customers": ["model.demo_project.stg_customers"],
+    "model.demo_project.rev_by_day": ["model.demo_project.fct_orders"]
+  }
+}

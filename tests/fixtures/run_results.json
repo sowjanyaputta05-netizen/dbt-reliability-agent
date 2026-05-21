@@ -1,0 +1,32 @@
+{
+  "metadata": {
+    "invocation_id": "inv-demo-001"
+  },
+  "results": [
+    {
+      "unique_id": "model.demo_project.stg_orders",
+      "status": "error",
+      "message": "Database Error in model stg_orders: column \"customr_id\" does not exist in relation raw.orders",
+      "execution_time": 0.42,
+      "thread_id": "Thread-1"
+    },
+    {
+      "unique_id": "model.demo_project.fct_orders",
+      "status": "skipped",
+      "message": "skipped due to upstream model failure: stg_orders",
+      "execution_time": 0.0
+    },
+    {
+      "unique_id": "test.demo_project.unique_stg_orders_order_id",
+      "status": "fail",
+      "message": "Got 7 results, configured to fail if != 0. Got duplicates on unique key order_id.",
+      "execution_time": 1.13
+    },
+    {
+      "unique_id": "model.demo_project.dim_customers",
+      "status": "success",
+      "message": "OK",
+      "execution_time": 0.51
+    }
+  ]
+}
